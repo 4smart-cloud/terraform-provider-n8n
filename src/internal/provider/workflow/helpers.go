@@ -8,6 +8,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -26,6 +27,9 @@ const CALLER_POLICY_DEFAULT string = "workflowsFromSameOwner"
 // SETTINGS_RESET_VALUE is the value n8n removes from stored workflow settings on update,
 // restoring the instance default for that setting.
 const SETTINGS_RESET_VALUE string = "DEFAULT"
+
+// errEmptyWorkflowResponse reports a read that returned no workflow and no error.
+var errEmptyWorkflowResponse error = errors.New("empty workflow response")
 
 // parseWorkflowJSON parses the JSON fields from a workflow model.
 //
@@ -602,13 +606,18 @@ func (r *WorkflowResource) syncActiveAfterFailure(ctx context.Context, plan, sta
 //   - workflowID: The workflow identifier
 //
 // Returns:
-//   - *n8nsdk.Workflow: The workflow read from n8n
+//   - *n8nsdk.Workflow: The workflow read from n8n, never nil without an error
 //   - error: The read error, if any
 func (r *WorkflowResource) fetchWorkflow(ctx context.Context, workflowID string) (workflow *n8nsdk.Workflow, err error) {
 	workflow, httpResp, err := r.client.APIClient.WorkflowAPI.WorkflowsIdGet(ctx, workflowID).Execute()
 	// Check for non-nil value.
 	if httpResp != nil && httpResp.Body != nil {
 		defer httpResp.Body.Close()
+	}
+
+	// The SDK decodes an empty body into a nil workflow without an error.
+	if err == nil && workflow == nil {
+		err = fmt.Errorf("reading workflow %s: %w", workflowID, errEmptyWorkflowResponse)
 	}
 
 	// Return the workflow and the read error.
